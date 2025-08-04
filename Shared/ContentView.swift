@@ -22,6 +22,8 @@ class Model: ObservableObject {
     var cancellables: [AnyCancellable] = []
 
 
+    var showModal = false
+
     init() {
 //        Timer.publish(every: 1, on: .main, in: .common)
 //            .autoconnect()
@@ -30,25 +32,31 @@ class Model: ObservableObject {
 }
 
 struct ContentView: View {
-    enum States {
-        case loading
-        case failure // should have a parameter
-        case success([PaymentType])
-        case paymentSelected
-    }
+//    enum States {
+//        case loading
+//        case failure // should have a parameter
+//        case success([PaymentType])
+//        case paymentSelected
+//        case finished
+//    }
     @State private var timeRemaining: Int // Start from 60 seconds
     @State private var timer: Timer?
     @State private var isActive = false
-    @State private var state = States.loading
+//    @State private var state = States.loading
     @State private var model: Model
-    @State private var selectedID: UUID? = nil
+    @State private var selectedID: String? = nil
+
+    @State private var isLoading = true
+    @State var types: [PaymentType] = []
+    @State private var hasFailed = false
+    @State private var hasFinished = false
 
     // Reset the timer to 60 seconds
-        private func resetTimer() {
-            timer?.invalidate()
-            timeRemaining = 60
-            isActive = false
-        }
+    private func resetTimer() {
+        timer?.invalidate()
+        timeRemaining = 60
+        isActive = false
+    }
 
     init(model: Model) {
         self.model = model
@@ -57,62 +65,62 @@ struct ContentView: View {
 
     var body: some View {
         VStack {
-            switch state {
-            case .loading:
-                // Seconds should count down from 60 to 0
-                Text("You have only 60 seconds left to get the discount")
+            if hasFinished {
+                FinishView()
+            } else {
+                if selectedID == nil {
+                    if timeRemaining > 0 {
+                        // Seconds should count down from 60 to 0
+                        Text("You have only 60 seconds left to get the discount")
 
-                Text(timeString(time: timeRemaining))
-                    .font(.system(size: 48, weight: .bold, design: .monospaced))
-                    .padding()
-
-                Button("Open payment", action: {})
-
-            case .failure:
-                Text("Failed to load payments")
-
-            case .success(let items):
-                VStack {
-                    PaymentModalView(items: $items, selectedItemID: $selectedID)
-
-                    Button(action: {
-                        // Action when button is tapped
-                        print("Selected items: \(selectedItems.map { $0.name })")
-                    }) {
-                        Text("Continue")
-                            .frame(maxWidth: .infinity)
+                        Text(timeString(time: timeRemaining))
+                            .font(.system(size: 48, weight: .bold, design: .monospaced))
                             .padding()
-                            .background(selectedItems.isEmpty ? Color.gray : Color.blue)
-                            .foregroundColor(.white)
-                            .cornerRadius(8)
+                    } else {
+                        // TODO: ask product owner what to do when user was not reactive to the ttl strategy
                     }
-                    .padding()
-                    .disabled(selectedItems.isEmpty)
+                }
+                if !isLoading {
+                    Button("Open payment", action: {
+                        model.showModal = true
+                    })
+                    .sheet(isPresented: $model.showModal) {
+                        PaymentModalView(selectedItemID: $selectedID, items: $types, model: $model, refresher: refresh)
+                    }
                 }
 
+                if hasFailed {
+                    Text("Failed to [re]load payments.")
+                }
 
-                
-                PaymentInfoView()
-
-            case .paymentSelected:
-                // Visible only if payment type is selected
-                Button("Finish", action: {})
+                if selectedID != nil {
+                    // Visible only if payment type is selected
+                    Button("Finish", action: {
+                        hasFinished = true
+                    })
+                }
             }
         }
         .onAppear {
-            model.repository.getTypes(completion: { outcome in
-                switch outcome {
-                case .success(let types):
-                    state = .success(types)
-                case .failure(_):
-                    state = .failure
-                }
-            })
+            refresh()
             startTimer()
         }
         .onDisappear {
             timer?.invalidate() // Stop timer when view disappears
         }
+    }
+
+    func refresh() {
+        model.repository.getTypes(completion: { outcome in
+            switch outcome {
+            case .success(let types):
+                self.types = types
+                isLoading = false
+
+            case .failure(_):
+                hasFailed = true
+            }
+        })
     }
 
     // Format seconds into "0:00" style
@@ -145,22 +153,30 @@ struct FinishView: View {
 }
 
 struct PaymentModalView : View {
-    @Binding private var items: [PaymentType]
+
+    @Binding var selectedItemID: String?
+    @Binding var items: [PaymentType]
+    @Binding var model: Model
+    var refresher: () -> ()
+
+//    init(selectedItemID: Binding<String?>, items: Binding<[PaymentType]>, refresher: Binding<() -> ()>) {
+//        self._selectedItemID = selectedItemID
+//        self._items = items
+//    }
 
     var body: some View {
         NavigationView {
-            PaymentInfoView(items: $items)
+            PaymentInfoView(selectedItemID: $selectedItemID, items: $items, model: $model, refresher: refresher)
         }
     }
 }
 
 struct PaymentInfoView: View {
-    @Binding var selectedItemID: UUID?
+    @Binding var selectedItemID: String?
     @Binding var items: [PaymentType]
+    @Binding var model: Model
+    var refresher: () -> ()
 
-//    init(items: [PaymentType]) {
-//
-//    }
     var body: some View {
         // Load payment types when presenting the view. Repository has 2 seconds delay.
         // User should select an item.
@@ -187,24 +203,19 @@ struct PaymentInfoView: View {
                 }
             }
         }
-
-
-        Button(action: {
-            if let selected = items.first(where: { $0.id == selectedItemID }) {
-                print("Selected item: \(selected.name)")
-            }
-        }) {
-            Text("Continue")
-                .frame(maxWidth: .infinity)
-                .padding()
-                .background(selectedItemID == nil ? Color.gray : Color.blue)
-                .foregroundColor(.white)
-                .cornerRadius(8)
+        .refreshable {
+            refresher()
         }
-        .padding()
-        .disabled(selectedItemID == nil)
-        .navigationTitle("Payment info")
-        .navigationBarItems(trailing: Button("Done", action: {}))
+        .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if selectedItemID != nil {
+                    Button("Done") {
+                        model.showModal = false
+                    }
+                }
+            }
+        }
+//        .navigationBarItems(trailing: Button("Done", action: {}))
     }
 }
 
