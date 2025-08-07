@@ -71,9 +71,7 @@ struct ContentView: View {
                 if selectedID == nil {
                     if timeRemaining > 0 {
                         // Seconds should count down from 60 to 0
-                        Text("You have only 60 seconds left to get the discount")
-
-                        Text(timeString(time: timeRemaining))
+                        Text("You have only \(timeRemaining) seconds left to get the discount")
                             .font(.system(size: 48, weight: .bold, design: .monospaced))
                             .padding()
                     } else {
@@ -176,6 +174,15 @@ struct PaymentInfoView: View {
     @Binding var items: [PaymentType]
     @Binding var model: Model
     var refresher: () -> ()
+    @State private var searchText: String = ""
+    var filteredItems: [PaymentType] {
+        if searchText.isEmpty {
+            return items
+        } else {
+            return items.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+        }
+    }
+
 
     var body: some View {
         // Load payment types when presenting the view. Repository has 2 seconds delay.
@@ -189,33 +196,47 @@ struct PaymentInfoView: View {
         //
         // Finish button should be only available if user selected payment type.
         // Tapping on Finish button should close the modal.
-        List {
-            ForEach(items) { item in
-                HStack {
-                    Text(item.name)
-                    Spacer()
-                    Image(systemName: selectedItemID == item.id ? "largecircle.fill.circle" : "circle")
-                        .foregroundColor(selectedItemID == item.id ? .blue : .gray)
-                }
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    selectedItemID = item.id
+        VStack {
+            if selectedItemID != nil {
+                Button("Done1") {
+                    model.showModal = false
                 }
             }
-        }
-        .refreshable {
-            refresher()
-        }
-        .toolbar {
+            TextField("Payment info", text: $searchText)
+                .textFieldStyle(RoundedBorderTextFieldStyle())
+                .padding(.horizontal)
+
+            List {
+                ForEach(filteredItems) { item in
+                    HStack {
+                        HStack {
+                            Text(item.name)
+                            Spacer()
+                            Image(systemName: selectedItemID == item.id ? "largecircle.fill.circle" : "circle")
+                                .foregroundColor(selectedItemID == item.id ? .blue : .gray)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        selectedItemID = item.id
+                    }
+                }
+            }
+            .listStyle(PlainListStyle())
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always))
+            .refreshable {
+                refresher()
+            }
+            .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if selectedItemID != nil {
-                    Button("Done") {
-                        model.showModal = false
+                        Button("Done") {
+                            model.showModal = false
+                        }
                     }
                 }
             }
         }
-//        .navigationBarItems(trailing: Button("Done", action: {}))
     }
 }
 
