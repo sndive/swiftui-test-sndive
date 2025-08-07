@@ -64,47 +64,65 @@ struct ContentView: View {
     }
 
     var body: some View {
-        VStack {
-            if hasFinished {
-                FinishView()
-            } else {
-                if selectedID == nil {
-                    if timeRemaining > 0 {
-                        // Seconds should count down from 60 to 0
-                        Text("You have only \(timeRemaining) seconds left to get the discount")
-                            .font(.system(size: 48, weight: .bold, design: .monospaced))
-                            .padding()
-                    } else {
-                        // TODO: ask product owner what to do when user was not reactive to the ttl strategy
+        ZStack {
+            Color.blue
+                .ignoresSafeArea() // Makes background fill entire screen
+            VStack {
+                if hasFinished {
+                    FinishView()
+                } else {
+                    if selectedID == nil {
+                        if timeRemaining > 0 {
+                            // Seconds should count down from 60 to 0
+                            Text("You have only \(timeRemaining) seconds left to get the discount")
+                                .font(.system(size: 48, weight: .bold, design: .monospaced))
+                                .padding()
+                        } else {
+                            // TODO: ask product owner what to do when user was not reactive to the ttl strategy
+                        }
                     }
-                }
-                if !isLoading {
-                    Button("Open payment", action: {
-                        model.showModal = true
-                    })
-                    .sheet(isPresented: $model.showModal) {
-                        PaymentModalView(selectedItemID: $selectedID, items: $types, model: $model, refresher: refresh)
+                    if !isLoading {
+                        Button("Open payment", action: {
+                            model.showModal = true
+                        })
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 55)
+                        .background(Color.white)
+                        .cornerRadius(8)
+                        .foregroundColor(.blue)
+                        .padding()
+                        .scenePadding(.horizontal)
+                        .sheet(isPresented: $model.showModal) {
+                            PaymentModalView(selectedItemID: $selectedID, items: $types, model: $model, refresher: refresh)
+                        }
                     }
-                }
 
-                if hasFailed {
-                    Text("Failed to [re]load payments.")
-                }
+                    if hasFailed {
+                        Text("Failed to [re]load payments.")
+                    }
 
-                if selectedID != nil {
-                    // Visible only if payment type is selected
-                    Button("Finish", action: {
-                        hasFinished = true
-                    })
+                    if selectedID != nil {
+                        // Visible only if payment type is selected
+                        Button("Finish", action: {
+                            hasFinished = true
+                        })
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 55)
+                        .background(Color.white)
+                        .cornerRadius(8)
+                        .foregroundColor(.blue)
+                        .padding()
+                        .scenePadding(.horizontal)
+                    }
                 }
             }
-        }
-        .onAppear {
-            refresh()
-            startTimer()
-        }
-        .onDisappear {
-            timer?.invalidate() // Stop timer when view disappears
+            .onAppear {
+                refresh()
+                startTimer()
+            }
+            .onDisappear {
+                timer?.invalidate() // Stop timer when view disappears
+            }
         }
     }
 
@@ -197,22 +215,17 @@ struct PaymentInfoView: View {
         // Finish button should be only available if user selected payment type.
         // Tapping on Finish button should close the modal.
         VStack {
-            if selectedItemID != nil {
-                Button("Done1") {
-                    model.showModal = false
-                }
-            }
             TextField("Payment info", text: $searchText)
                 .textFieldStyle(RoundedBorderTextFieldStyle())
                 .padding(.horizontal)
-
+                .background(Color.clear)
             List {
                 ForEach(filteredItems) { item in
                     HStack {
                         HStack {
                             Text(item.name)
                             Spacer()
-                            Image(systemName: selectedItemID == item.id ? "largecircle.fill.circle" : "circle")
+                            Image(systemName: selectedItemID == item.id ? "checkmark" : "")
                                 .foregroundColor(selectedItemID == item.id ? .blue : .gray)
                         }
                     }
@@ -222,7 +235,6 @@ struct PaymentInfoView: View {
                     }
                 }
             }
-            .listStyle(PlainListStyle())
             .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always))
             .refreshable {
                 refresher()
