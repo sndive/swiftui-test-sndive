@@ -20,14 +20,38 @@ class Model: ObservableObject {
     let processDurationInSeconds: Int = 60
     var repository: PaymentTypesRepository = PaymentTypesRepositoryImplementation()
     var cancellables: [AnyCancellable] = []
-
+    var isActive = false
+    @Published var timeRemaining: Int // Start from 60 seconds
 
     var showModal = false
 
     init() {
-//        Timer.publish(every: 1, on: .main, in: .common)
-//            .autoconnect()
-//            .store(in: &cancellables)
+        timeRemaining = processDurationInSeconds
+    }
+
+    // Reset the timer to 60 seconds
+    func resetTimer() {
+        cancellables.removeAll()
+        timeRemaining = processDurationInSeconds
+        isActive = false
+    }
+
+    func startTimer() {
+        guard !isActive else { return }
+
+        isActive = true
+
+        Timer.publish(every: 1, on: .main, in: .common)
+            .autoconnect() // Starts immediately
+            .sink { [weak self] _ in
+                guard let self = self else { return }
+                if self.timeRemaining > 0 {
+                    self.timeRemaining -= 1
+                } else {
+                    isActive = false
+                }
+            }
+            .store(in: &cancellables) // ⭐️ Store in cancellables array
     }
 }
 
@@ -39,11 +63,8 @@ struct ContentView: View {
 //        case paymentSelected
 //        case finished
 //    }
-    @State private var timeRemaining: Int // Start from 60 seconds
-    @State private var timer: Timer?
-    @State private var isActive = false
 //    @State private var state = States.loading
-    @State private var model: Model
+    @EnvironmentObject private var model: Model
     @State private var selectedID: String? = nil
 
     @State private var isLoading = true
@@ -51,17 +72,6 @@ struct ContentView: View {
     @State private var hasFailed = false
     @State private var hasFinished = false
 
-    // Reset the timer to 60 seconds
-    private func resetTimer() {
-        timer?.invalidate()
-        timeRemaining = 60
-        isActive = false
-    }
-
-    init(model: Model) {
-        self.model = model
-        timeRemaining = model.processDurationInSeconds
-    }
 
     var body: some View {
         ZStack {
@@ -72,9 +82,9 @@ struct ContentView: View {
                     FinishView()
                 } else {
                     if selectedID == nil {
-                        if timeRemaining > 0 {
+                        if model.timeRemaining > 0 {
                             // Seconds should count down from 60 to 0
-                            Text("You have only \(timeRemaining) seconds left to get the discount")
+                            Text("You have only \(model.timeRemaining) seconds left to get the discount")
                                 .font(.system(size: 48, weight: .bold, design: .monospaced))
                                 .padding()
                         } else {
@@ -93,7 +103,7 @@ struct ContentView: View {
                         .padding()
                         .scenePadding(.horizontal)
                         .sheet(isPresented: $model.showModal) {
-                            PaymentModalView(selectedItemID: $selectedID, items: $types, model: $model, refresher: refresh)
+                            PaymentModalView(selectedItemID: $selectedID, items: $types, model: model, refresher: refresh)
                         }
                     }
 
@@ -118,10 +128,10 @@ struct ContentView: View {
             }
             .onAppear {
                 refresh()
-                startTimer()
+                model.startTimer()
             }
             .onDisappear {
-                timer?.invalidate() // Stop timer when view disappears
+                model.resetTimer()
             }
         }
     }
@@ -147,19 +157,6 @@ struct ContentView: View {
     }
 
     // Start or resume the countdown
-    private func startTimer() {
-        guard !isActive else { return }
-
-        isActive = true
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-            if timeRemaining > 0 {
-                timeRemaining -= 1
-            } else {
-                timer?.invalidate()
-                isActive = false
-            }
-        }
-    }
 }
 
 struct FinishView: View {
@@ -172,7 +169,7 @@ struct PaymentModalView : View {
 
     @Binding var selectedItemID: String?
     @Binding var items: [PaymentType]
-    @Binding var model: Model
+    @ObservedObject var model: Model
     var refresher: () -> ()
 
 //    init(selectedItemID: Binding<String?>, items: Binding<[PaymentType]>, refresher: Binding<() -> ()>) {
@@ -182,7 +179,7 @@ struct PaymentModalView : View {
 
     var body: some View {
         NavigationView {
-            PaymentInfoView(selectedItemID: $selectedItemID, items: $items, model: $model, refresher: refresher)
+            PaymentInfoView(selectedItemID: $selectedItemID, items: $items, model: model, refresher: refresher)
         }
     }
 }
@@ -190,7 +187,7 @@ struct PaymentModalView : View {
 struct PaymentInfoView: View {
     @Binding var selectedItemID: String?
     @Binding var items: [PaymentType]
-    @Binding var model: Model
+    @ObservedObject var model: Model
     var refresher: () -> ()
     @State private var searchText: String = ""
     var filteredItems: [PaymentType] {
@@ -253,8 +250,8 @@ struct PaymentInfoView: View {
 }
 
 struct ContentView_Previews: PreviewProvider {
-    static let sut = Model()
+    @StateObject static var sut = Model()
     static var previews: some View {
-        ContentView(model: sut)
+        ContentView().environmentObject(sut)
     }
 }
